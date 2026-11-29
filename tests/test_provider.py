@@ -6,6 +6,46 @@ import pytest
 from knowledge_retrieval.retrieval import grounded_answer, openai_embed
 
 
+@pytest.mark.parametrize("operation", ["ingest", "search"])
+@pytest.mark.parametrize("count", [0, 2])
+def test_embedding_response_needs_one_vector_without_cli_output_or_index_changes(
+    tmp_path, monkeypatch, capsys, operation, count,
+):
+    import sqlite3
+
+    from knowledge_retrieval.cli import main
+    from knowledge_retrieval.retrieval import Store
+
+    path = tmp_path / "knowledge.db"
+    source = tmp_path / "runbook.md"
+    source.write_text("updated recovery procedure", encoding="utf-8")
+    store = Store(str(path), embed=lambda text: [1.0, 0.0])
+    store.ingest("demo", source.name, "original incident recovery")
+    with sqlite3.connect(path) as db:
+        before = {table: db.execute(f"SELECT * FROM {table}").fetchall()
+                  for table in ("chunks", "chunk_fts", "vectors")}
+    client = Mock()
+    client.embeddings.create.return_value = SimpleNamespace(
+        data=[SimpleNamespace(embedding=[1.0, 0.0]) for _ in range(count)])
+    monkeypatch.setattr("openai.OpenAI", Mock(return_value=client))
+    arguments = ["knowledge", "--db", str(path), "--embeddings", operation, "--tenant", "demo"]
+    arguments += [str(source)] if operation == "ingest" else ["incident", "--answer"]
+    monkeypatch.setattr("sys.argv", arguments)
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "model returned an unexpected number of embeddings" in captured.err
+    assert "Traceback" not in captured.err
+    client.embeddings.create.assert_called_once()
+    client.responses.create.assert_not_called()
+    client.close.assert_called_once_with()
+    with sqlite3.connect(path) as db:
+        for table, rows in before.items():
+            assert db.execute(f"SELECT * FROM {table}").fetchall() == rows
+
+
 @pytest.mark.parametrize("operation", ["answer", "embedding"])
 @pytest.mark.parametrize("fail", [False, True])
 def test_provider_clients_close_after_success_or_failure(monkeypatch, operation, fail):

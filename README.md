@@ -45,6 +45,7 @@ Database path and SQLite failures produce CLI usage errors (exit 2) identifying 
 Invalid embeddings and dimension mismatches also produce CLI usage errors before printing results or requesting an answer; dimension errors retain the instruction to reindex documents.
 
 Model provider failures during embedding or answer generation produce CLI usage errors (exit 2). Search output is printed only after a requested answer succeeds, so failed commands do not emit partial results; embedding failures during reingestion preserve the previous index.
+Each single-input embedding response must contain exactly one vector. Empty or multiple-vector responses produce the same CLI usage error without printing results or changing the existing index.
 
 Empty or whitespace-only generated answers produce CLI usage errors (exit 2) before printing retrieved hits; the provider client closes on these failures.
 
