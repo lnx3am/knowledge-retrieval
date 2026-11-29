@@ -100,3 +100,43 @@ def test_blank_provider_answer_is_rejected_without_cli_output(
     assert "Traceback" not in captured.err
     client.responses.create.assert_called_once()
     client.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize("reference", ["[invented]", "[]", "[", "]", "[[{id}]]",
+                                       "[{id}] [invented]", "[{id}] [unfinished"])
+def test_invalid_answer_citations_do_not_emit_partial_cli_results(
+    tmp_path, monkeypatch, capsys, reference,
+):
+    from knowledge_retrieval.cli import main
+    from knowledge_retrieval.retrieval import Store
+
+    path = tmp_path / "knowledge.db"
+    store = Store(str(path))
+    store.ingest("demo", "runbook.md", "incident recovery procedure")
+    key = store.search("demo", "incident")[0]["id"]
+    client = Mock()
+    client.responses.create.return_value = SimpleNamespace(
+        output_text="Private generated answer " + reference.format(id=key))
+    monkeypatch.setattr("openai.OpenAI", Mock(return_value=client))
+    monkeypatch.setattr("sys.argv", ["knowledge", "--db", str(path), "search",
+                                    "--tenant", "demo", "incident", "--answer"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "model returned invalid chunk citations" in captured.err
+    assert "Private generated answer" not in captured.err
+    client.close.assert_called_once_with()
+    assert store.search("demo", "incident")[0]["id"] == key
+
+
+@pytest.mark.parametrize("answer", ["Recovery [one]. Follow the runbook [two] [one].",
+                                   "I could not find enough evidence to answer."])
+def test_valid_citations_and_uncited_abstentions_are_preserved(monkeypatch, answer):
+    client = Mock()
+    client.responses.create.return_value = SimpleNamespace(output_text=answer)
+    monkeypatch.setattr("openai.OpenAI", Mock(return_value=client))
+    hits = [{"id": "one", "text": "Recovered"}, {"id": "two", "text": "Runbook"}]
+    assert grounded_answer("Recovery?", hits) == answer
+    client.close.assert_called_once_with()

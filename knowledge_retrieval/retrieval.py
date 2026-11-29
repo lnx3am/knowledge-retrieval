@@ -154,6 +154,10 @@ def grounded_answer(question: str, hits: list[dict], model: str = "gpt-4.1-mini"
         answer = response.output_text
         if not answer.strip():
             raise ValueError("model returned no answer text")
+        cited = set(re.findall(r"\[([^\[\]]*)\]", answer))
+        remainder = re.sub(r"\[[^\[\]]*\]", "", answer)
+        if not cited <= {hit["id"] for hit in hits} or any(c in remainder for c in "[]"):
+            raise ValueError("model returned invalid chunk citations")
         return answer
 
 

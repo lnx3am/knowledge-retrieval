@@ -49,9 +49,11 @@ Each single-input embedding response must contain exactly one vector. Empty or m
 
 Empty or whitespace-only generated answers produce CLI usage errors (exit 2) before printing retrieved hits; the provider client closes on these failures.
 
+Generated answers treat square-bracketed references as chunk IDs. Unknown IDs, empty references, and malformed brackets produce CLI usage errors (exit 2) before printing hits or answer text. Uncited answers remain allowed so the model can abstain when evidence is insufficient. This checks citation IDs, not whether every claim is cited or supported by its excerpt.
+
 ## Trade-offs, limitations, and next production steps
 
-Word-count chunking can split a sentence and ignores document structure. The token-overlap signal is not semantic and may fail on synonyms. The vector path makes one paid API call per chunk and does not batch requests; its model version is not stored. Add batched embedding generation with versioned vectors, reranking, document-level ACLs, incremental ingestion, source freshness, and citation verification before a production rollout. FTS query construction limits terms to alphanumeric tokens, but unbounded ingestion still needs quotas and MIME validation. A model can hallucinate citations despite the prompt; validate cited IDs and evaluate answer faithfulness separately.
+Word-count chunking can split a sentence and ignores document structure. The token-overlap signal is not semantic and may fail on synonyms. The vector path makes one paid API call per chunk and does not batch requests; its model version is not stored. Add batched embedding generation with versioned vectors, reranking, document-level ACLs, incremental ingestion, source freshness, and citation support verification before a production rollout. FTS query construction limits terms to alphanumeric tokens, but unbounded ingestion still needs quotas and MIME validation. Valid citation IDs do not prove answer faithfulness; evaluate that separately.
 
 ## Interview preparation
 
