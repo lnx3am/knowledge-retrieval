@@ -77,6 +77,7 @@ class Store:
                 db.execute("DELETE FROM chunk_fts WHERE id=?", (key,))
                 db.execute("DELETE FROM vectors WHERE id=?", (key,))
             db.execute("DELETE FROM chunks WHERE tenant=? AND source=?", (tenant, source))
+            dimensions = None
             for offset in range(0, len(words), size):
                 body = " ".join(words[offset:offset + size])
                 identity = ":".join(part.replace("%", "%25").replace(":", "%3A")
@@ -86,6 +87,9 @@ class Store:
                 db.execute("INSERT INTO chunk_fts VALUES (?,?)", (key, body))
                 if self.embed:
                     vector = validate_embedding(self.embed(body))
+                    if dimensions is not None and len(vector) != dimensions:
+                        raise ValueError("embedding dimensions changed within document")
+                    dimensions = len(vector)
                     db.execute("INSERT INTO vectors VALUES (?,?)", (key, json.dumps(vector)))
         return math.ceil(len(words) / size)
 

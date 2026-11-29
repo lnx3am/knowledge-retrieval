@@ -15,6 +15,7 @@ Source replacements acquire the SQLite write lock before reading prior chunk IDs
 Ranking ties use chunk IDs as a stable order, so reingesting unchanged content preserves result order, including at candidate cutoffs.
 
 Embeddings must have at least one dimension, and their values must be finite. Invalid values reject ingestion without replacing the existing index, and searches reject invalid query or stored vectors rather than silently dropping results.
+All chunk embeddings in one ingestion must have the same dimension. A mismatch rolls back the entire document replacement, preserving the previous lexical and vector indexes. Search still checks dimensions across documents and against the query vector.
 Vector similarity normalizes with scaling so very large or small finite magnitudes preserve ranking.
 
 Chunk IDs escape colons and percent signs in tenant/source names before hashing so distinct pairs cannot share the same hash input. Reingest existing sources whose tenant or source contains those characters to update their IDs; other IDs stay unchanged.

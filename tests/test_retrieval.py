@@ -7,6 +7,30 @@ from knowledge_retrieval.langchain_tool import make_search_tool
 from knowledge_retrieval.retrieval import Store
 
 
+@pytest.mark.parametrize("replacing", [False, True])
+def test_mixed_embedding_dimensions_roll_back_entire_document(tmp_path, replacing):
+    store = Store(str(tmp_path / "knowledge.db"), embed=lambda text: [1.0, 0.0])
+    if replacing:
+        store.ingest("demo", "runbook", "original outage procedure", size=2)
+    before = store.search("demo", "outage")
+    with sqlite3.connect(store.path) as db:
+        snapshot = {table: db.execute(f"SELECT * FROM {table}").fetchall()
+                    for table in ("chunks", "chunk_fts", "vectors")}
+
+    embeddings = iter([[1.0, 0.0], [1.0]])
+    store.embed = lambda text: next(embeddings)
+    with pytest.raises(ValueError, match="embedding dimensions changed"):
+        store.ingest("demo", "runbook", "replacement outage procedure", size=2)
+
+    with sqlite3.connect(store.path) as db:
+        for table, rows in snapshot.items():
+            assert db.execute(f"SELECT * FROM {table}").fetchall() == rows
+    store.embed = lambda text: [1.0, 0.0]
+    assert store.search("demo", "outage") == before
+    assert store.ingest("demo", "runbook", "replacement outage procedure", size=2) == 2
+    assert all("original" not in hit["text"] for hit in store.search("demo", "outage"))
+
+
 def test_overlapping_source_replacements_keep_all_indexes_consistent(tmp_path, monkeypatch):
     store = Store(str(tmp_path / "knowledge.db"), embed=lambda text: [1.0])
     store.ingest("demo", "runbook", "original", size=1)
