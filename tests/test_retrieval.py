@@ -7,6 +7,45 @@ from knowledge_retrieval.langchain_tool import make_search_tool
 from knowledge_retrieval.retrieval import Store
 
 
+def test_reingestion_commit_failure_preserves_all_indexes_and_can_retry(tmp_path, monkeypatch):
+    embedded = []
+
+    def embed(text):
+        embedded.append(text)
+        return [1.0, 0.0]
+
+    store = Store(str(tmp_path / "knowledge.db"), embed=embed)
+    store.ingest("demo", "runbook", "original outage procedure", size=2)
+    before = store.search("demo", "outage")
+    connect = sqlite3.connect
+    with connect(store.path) as db:
+        snapshot = {table: db.execute(f"SELECT * FROM {table}").fetchall()
+                    for table in ("chunks", "chunk_fts", "vectors")}
+    monkeypatch.setattr(sqlite3, "connect",
+                        lambda *args, **kwargs: connect(*args, **{**kwargs, "timeout": 0}))
+    embedded.clear()
+    # A reader lets every replacement write finish, then blocks the commit.
+    with connect(store.path) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM chunks").fetchall()
+        with pytest.raises(sqlite3.OperationalError) as exc:
+            store.ingest("demo", "runbook", "replacement outage procedure", size=2)
+        assert exc.value.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        assert embedded == ["replacement outage", "procedure"]
+    with connect(store.path) as db:
+        for table, rows in snapshot.items():
+            assert db.execute(f"SELECT * FROM {table}").fetchall() == rows
+    assert store.search("demo", "outage") == before
+
+    assert store.ingest("demo", "runbook", "replacement outage procedure", size=2) == 2
+    hits = store.search("demo", "outage")
+    assert {hit["text"] for hit in hits} == {"replacement outage", "procedure"}
+    with connect(store.path) as db:
+        ids = sorted((hit["id"],) for hit in hits)
+        for table in ("chunks", "chunk_fts", "vectors"):
+            assert db.execute(f"SELECT id FROM {table} ORDER BY id").fetchall() == ids
+
+
 @pytest.mark.parametrize("replacing", [False, True])
 def test_mixed_embedding_dimensions_roll_back_entire_document(tmp_path, replacing):
     store = Store(str(tmp_path / "knowledge.db"), embed=lambda text: [1.0, 0.0])
